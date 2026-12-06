@@ -2,6 +2,14 @@
 
 All notable changes to `laravel-oneclick` will be documented in this file.
 
+## 2.1.2 - 2026-12-06
+
+### What's Changed
+
+* feat: add sandbox support by @sebacarrasco93 in https://github.com/sextanet/laravel-oneclick/pull/17
+
+**Full Changelog**: https://github.com/sextanet/laravel-oneclick/compare/2.1.1...2.1.2
+
 ## 2.1.1 - 2026-04-11
 
 ### What's Changed
