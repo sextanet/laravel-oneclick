@@ -137,17 +137,26 @@ class LaravelOneclick
 
     public static function setApprovedUrl(string $approved_url): void
     {
-        session()->flash('approved_url', $approved_url);
+        session()->put('approved_url', $approved_url);
     }
 
     public static function setRejectedUrl(string $rejected_url): void
     {
-        session()->flash('rejected_url', $rejected_url);
+        session()->put('rejected_url', $rejected_url);
     }
 
     public static function setCancelledUrl(string $cancelled_url): void
     {
-        session()->flash('cancelled_url', $cancelled_url);
+        session()->put('cancelled_url', $cancelled_url);
+    }
+
+    protected static function pullReturnUrl(string $key): ?string
+    {
+        $url = session()->pull($key);
+
+        session()->forget(['approved_url', 'rejected_url', 'cancelled_url']);
+
+        return $url;
     }
 
     public static function registerCard(string $username, string $email): View
@@ -181,21 +190,21 @@ class LaravelOneclick
 
             // return dd('approved', $response->getTbkUser());
 
-            return session()->get('approved_url')
-                ? redirect(session()->get('approved_url'))
-                : view('oneclick::responses.approved');
+            $url = static::pullReturnUrl('approved_url');
+
+            return $url ? redirect($url) : view('oneclick::responses.approved');
         }
 
         if (self::inscriptionIsRejected($response)) {
-            return session()->get('rejected_url')
-                ? redirect(session()->get('rejected_url'))
-                : view('oneclick::responses.rejected', compact('response'));
+            $url = static::pullReturnUrl('rejected_url');
+
+            return $url ? redirect($url) : view('oneclick::responses.rejected', compact('response'));
         }
 
         if (self::inscriptionIsCancelled($response)) {
-            return session()->get('cancelled_url')
-                ? redirect(session()->get('cancelled_url'))
-                : view('oneclick::responses.cancelled', compact('response'));
+            $url = static::pullReturnUrl('cancelled_url');
+
+            return $url ? redirect($url) : view('oneclick::responses.cancelled', compact('response'));
         }
     }
 
