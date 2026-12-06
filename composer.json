@@ -22,9 +22,9 @@
         "transbank/transbank-sdk": "^5.1"
     },
     "require-dev": {
+        "larastan/larastan": "^3.0",
         "laravel/pint": "^1.14",
         "nunomaduro/collision": "^8.1.1||^7.10.0",
-        "larastan/larastan": "^3.0",
         "orchestra/testbench": "^10.0.0||^9.0.0",
         "pestphp/pest": "^4.0",
         "pestphp/pest-plugin-arch": "^4.0",
@@ -32,6 +32,7 @@
         "phpstan/extension-installer": "^1.4",
         "phpstan/phpstan-deprecation-rules": "^2.0",
         "phpstan/phpstan-phpunit": "^2.0",
+        "sextanet/transbank-sandbox": "@dev",
         "spatie/laravel-ray": "^1.35"
     },
     "autoload": {
@@ -85,5 +86,13 @@
         }
     },
     "minimum-stability": "dev",
-    "prefer-stable": true
+    "prefer-stable": true,
+    "repositories": [{
+        "name": "transbank-sandbox",
+        "type": "path",
+        "url": "../transbank-sandbox",
+        "options": {
+            "symlink": true
+        }
+    }]
 }

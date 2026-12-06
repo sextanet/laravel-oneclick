@@ -5,11 +5,15 @@ namespace SextaNet\LaravelOneclick;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\View\View;
 use SextaNet\LaravelOneclick\Exceptions\MissingKeysInProduction;
+use SextaNet\LaravelOneclick\Exceptions\SandboxNotInstalled;
 use SextaNet\LaravelOneclick\Exceptions\UnhandledAPIResponse;
 use SextaNet\LaravelOneclick\Models\OneclickCard;
 use SextaNet\LaravelOneclick\Models\OneclickTransaction;
 use SextaNet\LaravelOneclick\Testing\FakeRequestService;
 use SextaNet\LaravelOneclick\Testing\LaravelOneclickFake;
+use SextaNet\LaravelOneclick\Testing\OneclickSandbox;
+use SextaNet\TransbankSandbox\TransbankSandbox;
+use Transbank\Contracts\RequestService;
 use Transbank\Webpay\Oneclick;
 use Transbank\Webpay\Oneclick\MallInscription;
 use Transbank\Webpay\Oneclick\MallTransaction;
@@ -19,6 +23,8 @@ use Transbank\Webpay\Options;
 
 class LaravelOneclick
 {
+    protected const REQUEST_SERVICE = 'laravel-oneclick.request-service';
+
     protected static bool $testingEnabled = false;
 
     protected static ?FakeRequestService $fakeInscriptionService = null;
@@ -44,8 +50,41 @@ class LaravelOneclick
         static::$fakeTransactionService = null;
     }
 
+    public static function useRequestService(?RequestService $service): void
+    {
+        $service
+            ? app()->instance(static::REQUEST_SERVICE, $service)
+            : app()->forgetInstance(static::REQUEST_SERVICE);
+    }
+
+    public static function fakeSandbox(): OneclickSandbox
+    {
+        if (! class_exists(TransbankSandbox::class)) {
+            throw new SandboxNotInstalled;
+        }
+
+        $sandbox = TransbankSandbox::enable();
+
+        if (! app()->bound(static::REQUEST_SERVICE)) {
+            static::useRequestService($sandbox->requestService());
+
+            $sandbox->whenDisabled(fn () => static::useRequestService(null));
+        }
+
+        return new OneclickSandbox($sandbox);
+    }
+
+    protected static function sandboxOptions(): Options
+    {
+        return new Options(Oneclick::INTEGRATION_API_KEY, Oneclick::INTEGRATION_COMMERCE_CODE, Options::ENVIRONMENT_INTEGRATION);
+    }
+
     public static function instance(): MallInscription
     {
+        if (app()->bound(static::REQUEST_SERVICE)) {
+            return new MallInscription(static::sandboxOptions(), app(static::REQUEST_SERVICE));
+        }
+
         if (static::$testingEnabled && static::$fakeInscriptionService) {
             $options = new Options(
                 Oneclick::INTEGRATION_API_KEY,
@@ -177,6 +216,10 @@ class LaravelOneclick
 
     public static function transactionInstance(): MallTransaction
     {
+        if (app()->bound(static::REQUEST_SERVICE)) {
+            return new MallTransaction(static::sandboxOptions(), app(static::REQUEST_SERVICE));
+        }
+
         if (static::$testingEnabled && static::$fakeTransactionService) {
             $options = new Options(
                 Oneclick::INTEGRATION_API_KEY,
