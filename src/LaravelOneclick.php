@@ -5,11 +5,15 @@ namespace SextaNet\LaravelOneclick;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\View\View;
 use SextaNet\LaravelOneclick\Exceptions\MissingKeysInProduction;
+use SextaNet\LaravelOneclick\Exceptions\SandboxNotInstalled;
 use SextaNet\LaravelOneclick\Exceptions\UnhandledAPIResponse;
 use SextaNet\LaravelOneclick\Models\OneclickCard;
 use SextaNet\LaravelOneclick\Models\OneclickTransaction;
 use SextaNet\LaravelOneclick\Testing\FakeRequestService;
 use SextaNet\LaravelOneclick\Testing\LaravelOneclickFake;
+use SextaNet\LaravelOneclick\Testing\OneclickSandbox;
+use SextaNet\TransbankSandbox\TransbankSandbox;
+use Transbank\Contracts\RequestService;
 use Transbank\Webpay\Oneclick;
 use Transbank\Webpay\Oneclick\MallInscription;
 use Transbank\Webpay\Oneclick\MallTransaction;
@@ -19,6 +23,8 @@ use Transbank\Webpay\Options;
 
 class LaravelOneclick
 {
+    protected const REQUEST_SERVICE = 'laravel-oneclick.request-service';
+
     protected static bool $testingEnabled = false;
 
     protected static ?FakeRequestService $fakeInscriptionService = null;
@@ -44,8 +50,41 @@ class LaravelOneclick
         static::$fakeTransactionService = null;
     }
 
+    public static function useRequestService(?RequestService $service): void
+    {
+        $service
+            ? app()->instance(static::REQUEST_SERVICE, $service)
+            : app()->forgetInstance(static::REQUEST_SERVICE);
+    }
+
+    public static function fakeSandbox(): OneclickSandbox
+    {
+        if (! class_exists(TransbankSandbox::class)) {
+            throw new SandboxNotInstalled;
+        }
+
+        $sandbox = TransbankSandbox::enable();
+
+        if (! app()->bound(static::REQUEST_SERVICE)) {
+            static::useRequestService($sandbox->requestService());
+
+            $sandbox->whenDisabled(fn () => static::useRequestService(null));
+        }
+
+        return new OneclickSandbox($sandbox);
+    }
+
+    protected static function sandboxOptions(): Options
+    {
+        return new Options(Oneclick::INTEGRATION_API_KEY, Oneclick::INTEGRATION_COMMERCE_CODE, Options::ENVIRONMENT_INTEGRATION);
+    }
+
     public static function instance(): MallInscription
     {
+        if (app()->bound(static::REQUEST_SERVICE)) {
+            return new MallInscription(static::sandboxOptions(), app(static::REQUEST_SERVICE));
+        }
+
         if (static::$testingEnabled && static::$fakeInscriptionService) {
             $options = new Options(
                 Oneclick::INTEGRATION_API_KEY,
@@ -98,17 +137,26 @@ class LaravelOneclick
 
     public static function setApprovedUrl(string $approved_url): void
     {
-        session()->flash('approved_url', $approved_url);
+        session()->put('approved_url', $approved_url);
     }
 
     public static function setRejectedUrl(string $rejected_url): void
     {
-        session()->flash('rejected_url', $rejected_url);
+        session()->put('rejected_url', $rejected_url);
     }
 
     public static function setCancelledUrl(string $cancelled_url): void
     {
-        session()->flash('cancelled_url', $cancelled_url);
+        session()->put('cancelled_url', $cancelled_url);
+    }
+
+    protected static function pullReturnUrl(string $key): ?string
+    {
+        $url = session()->pull($key);
+
+        session()->forget(['approved_url', 'rejected_url', 'cancelled_url']);
+
+        return $url;
     }
 
     public static function registerCard(string $username, string $email): View
@@ -142,21 +190,21 @@ class LaravelOneclick
 
             // return dd('approved', $response->getTbkUser());
 
-            return session()->get('approved_url')
-                ? redirect(session()->get('approved_url'))
-                : view('oneclick::responses.approved');
+            $url = static::pullReturnUrl('approved_url');
+
+            return $url ? redirect($url) : view('oneclick::responses.approved');
         }
 
         if (self::inscriptionIsRejected($response)) {
-            return session()->get('rejected_url')
-                ? redirect(session()->get('rejected_url'))
-                : view('oneclick::responses.rejected', compact('response'));
+            $url = static::pullReturnUrl('rejected_url');
+
+            return $url ? redirect($url) : view('oneclick::responses.rejected', compact('response'));
         }
 
         if (self::inscriptionIsCancelled($response)) {
-            return session()->get('cancelled_url')
-                ? redirect(session()->get('cancelled_url'))
-                : view('oneclick::responses.cancelled', compact('response'));
+            $url = static::pullReturnUrl('cancelled_url');
+
+            return $url ? redirect($url) : view('oneclick::responses.cancelled', compact('response'));
         }
     }
 
@@ -177,6 +225,10 @@ class LaravelOneclick
 
     public static function transactionInstance(): MallTransaction
     {
+        if (app()->bound(static::REQUEST_SERVICE)) {
+            return new MallTransaction(static::sandboxOptions(), app(static::REQUEST_SERVICE));
+        }
+
         if (static::$testingEnabled && static::$fakeTransactionService) {
             $options = new Options(
                 Oneclick::INTEGRATION_API_KEY,
